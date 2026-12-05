@@ -337,18 +337,28 @@ cite the concrete numbers.`,
     const s = await vault.state();
     assertMandate(active, s);
     const reasons: string[] = [];
-    if (amountIn > BigInt(active.policy.trading.maxBuyStable)) reasons.push(`over per-buy cap ${usdc(BigInt(active.policy.trading.maxBuyStable))}`);
+    const codes: string[] = [];
+    if (amountIn > BigInt(active.policy.trading.maxBuyStable)) {
+      reasons.push(`over per-buy cap ${usdc(BigInt(active.policy.trading.maxBuyStable))}`);
+      codes.push("over_buy_cap");
+    }
     if (s.freeStable < amountIn) {
       reasons.push(
         `would consume funds reserved for verified bills (free ${usdc(s.freeStable > 0n ? s.freeStable : 0n)}, reserved ${usdc(s.totalReserved)})`,
       );
+      codes.push("reserved_funds");
     }
     const sim = await vault.simulate(this.d.agentEvm, "buyHbarWithStable", [amountIn, 1n, BigInt(Math.floor(Date.now() / 1000) + 120)]);
-    const onchain = sim.ok ? "vault would accept" : `vault reverts with ${sim.error}`;
+    const onchain = sim.ok ? "vault would accept" : `vault reverts with ${sim.error}${sim.args ? `(${sim.args.map(String).join(", ")})` : ""}`;
     if (reasons.length) {
       store.recordTrade({ kind: `buy HBAR with ${usdc(amountIn)} (${why})`, amountIn, status: "BLOCKED", reason: reasons.join("; "), onchainCheck: onchain });
       store.event(null, "trade_blocked", { amountIn: usdc(amountIn), why, reasons, onchain });
-      await this.d.audit.publish("trade_blocked", { policyVersion: active.version, reason: "reserved_funds", onchain: sim.ok ? "accept" : sim.error });
+      // Public topic: reason codes and the revert name only, never amounts.
+      await this.d.audit.publish("trade_blocked", {
+        policyVersion: active.version,
+        reason: codes.join(","),
+        onchain: sim.ok ? "accept" : /^\w+$/.test(sim.error) ? sim.error : "reverted",
+      });
       return { blocked: true as const, reasons, onchain };
     }
     // Fresh exact-input quote; the vault's router call reverts if the pool pays less than this.

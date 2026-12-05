@@ -63,16 +63,18 @@ function setup(opts: { state?: Partial<VaultState>; reservation?: "None" | "Rese
   const store = new Store(":memory:");
   const writes: string[] = [];
   const published: string[] = [];
+  const publishedData: Record<string, unknown>[] = [];
   const vault = {
     state: async () => ({ ...reservedState, ...opts.state }),
     reservation: async () => ({ payee: "0x0", amount: 500_000000n, status: opts.reservation ?? "Reserved" }),
-    simulate: async (_from: string, fn: string) => ({ ok: false, error: fn === "buyHbarWithStable" ? "ReservedFunds(100000000,-80000000)" : "?" }),
+    simulate: async (_from: string, fn: string) =>
+      fn === "buyHbarWithStable" ? { ok: false, error: "ReservedFunds", args: [100_000000n, -80_000000n] } : { ok: false, error: "?" },
     write: async (_c: unknown, fn: string) => {
       writes.push(fn);
       return { ok: true, txId: "0.0.5@1.1", status: "SUCCESS" };
     },
   } as unknown as VaultClient;
-  const audit: AuditSink = { publish: async (kind) => (published.push(kind), { txId: "0.0.1@1.1" }) };
+  const audit: AuditSink = { publish: async (kind, data) => (published.push(kind), publishedData.push(data), { txId: "0.0.1@1.1" }) };
   const treasury = new Treasury({
     store,
     vault,
@@ -95,20 +97,22 @@ function setup(opts: { state?: Partial<VaultState>; reservation?: "None" | "Rese
   };
   const inv = store.createInvoice(source, {});
   store.update(inv.id, { status: "VERIFIED", vendorId: "acme-cloud", invoiceId: "INV-1", amount: "500000000", invoiceKey: KEY });
-  return { store, treasury, writes, published, id: inv.id };
+  return { store, treasury, writes, published, publishedData, id: inv.id };
 }
 
 describe("treasury: reserve before trade (acceptance criterion 2)", () => {
   it("blocks a buy that would consume reserved stablecoin, off-chain and in the vault's dry run", async () => {
-    const { store, treasury, writes, published } = setup();
+    const { store, treasury, writes, published, publishedData } = setup();
     const r = await treasury.proposeBuy(100_000000n, "opportunistic HBAR buy");
     expect(r.blocked).toBe(true);
     if (!r.blocked) return;
     expect(r.reasons.join(" ")).toMatch(/reserved for verified bills/);
-    expect(r.onchain).toMatch(/ReservedFunds/);
+    expect(r.onchain).toBe("vault reverts with ReservedFunds(100000000, -80000000)");
     expect(writes).toEqual([]); // nothing was submitted
     expect(store.trades(5)[0]).toMatchObject({ status: "BLOCKED" });
     expect(published).toEqual(["trade_blocked"]);
+    // the public topic gets codes only, no amounts
+    expect(publishedData[0]).toEqual({ policyVersion: 3, reason: "reserved_funds", onchain: "ReservedFunds" });
   });
 
   it("refuses to act when the vault mandate is not the verified policy", async () => {

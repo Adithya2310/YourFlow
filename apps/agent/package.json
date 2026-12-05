@@ -1,0 +1,14 @@
+{
+  "name": "@yourflow/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "@yourflow/engine": "workspace:*",
+    "@yourflow/hedera": "workspace:*",
+    "@yourflow/intake-gmail": "workspace:*",
+    "@yourflow/llm": "workspace:*",
+    "@yourflow/pq-auth": "workspace:*"
+  }
+}

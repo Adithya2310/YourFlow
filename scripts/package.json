@@ -9,6 +9,9 @@
     "@yourflow/llm": "workspace:*",
     "@hiero-ledger/sdk": "^2.91.0",
     "viem": "^2.58.10",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "@yourflow/intake-gmail": "workspace:*",
+    "@yourflow/engine": "workspace:*",
+    "@yourflow/pq-auth": "workspace:*"
   }
 }

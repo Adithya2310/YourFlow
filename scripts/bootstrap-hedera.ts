@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { TOKENS, formatUnits } from "@yourflow/core";
-import { Mirror, associate, clientFor, createEcdsaAccount, hashscan, loadOwner, loadSecretAccount } from "@yourflow/hedera";
+import { Mirror, associate, clientFor, createEcdsaAccount, createTopic, hashscan, loadOwner, loadSecretAccount } from "@yourflow/hedera";
 import { readDeployments, writeDeployments, writeSecret } from "./lib/deployments.ts";
 
 const mirror = new Mirror();
@@ -45,7 +45,15 @@ d.vendor = vendor.accountId.toString();
 await ensureAssociated("owner", d.owner, owner.key);
 await ensureAssociated("vendor", d.vendor, vendor.key);
 
+if (!d.auditTopic) {
+  // Public audit log: anyone can read; only the agent key can write decisions to it.
+  const t = await createTopic(client, "YourFlow treasury decisions (public audit log)", agent.key);
+  d.auditTopic = t.topicId;
+  console.log(`created audit topic ${t.topicId} (submit key: agent)  ${hashscan.tx(t.txId)}`);
+}
+
 writeDeployments(d);
 console.log(`\nagent  ${d.agent}  ${hashscan.account(d.agent)}`);
+console.log(`audit  ${d.auditTopic}  ${hashscan.topic(d.auditTopic)}`);
 console.log(`vendor ${d.vendor}  ${hashscan.account(d.vendor)}`);
 client.close();

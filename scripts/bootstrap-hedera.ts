@@ -21,8 +21,7 @@ async function ensureAccount(name: "agent" | "vendor", hbar: number) {
     const acct = await createEcdsaAccount(client, hbar);
     writeSecret(path, `ACCOUNT_ID=${acct.accountId}\nPRIVATE_KEY=${acct.key.toStringRaw()}\n`);
     console.log(`created ${name} ${acct.accountId} with ${hbar} HBAR  ${hashscan.tx(acct.txId)}`);
-    // Give the mirror node a moment to ingest the new account before reading it back.
-    await new Promise((r) => setTimeout(r, 6_000));
+    await mirror.waitForAccount(acct.accountId); // the key check below reads it from the mirror node
   }
   return loadSecretAccount(name, mirror);
 }

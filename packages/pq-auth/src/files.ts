@@ -15,7 +15,7 @@ export interface TrustFile {
 }
 
 export function readTrust(path = TRUST_PATH): TrustFile {
-  if (!existsSync(path)) throw new Error(`${path} missing: run \`pnpm owner pq-keygen\` first`);
+  if (!existsSync(path)) throw new Error(`${path} missing: run \`pnpm owner-cli pq-keygen\` first`);
   const t = JSON.parse(readFileSync(path, "utf8")) as TrustFile;
   if (t.alg !== ALG || !t.ownerPqPublicKey) throw new Error(`${path} is not an ${ALG} trust file`);
   return t;

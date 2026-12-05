@@ -1,7 +1,7 @@
 /**
  * Deploys YourFlowVault (no Hedera admin key), associates it with the stablecoin, and funds it
  * with the demo treasury: 420 USDC + 60 HBAR. The vault starts with NO mandate, so every agent
- * action fails closed until the owner activates an ML-DSA-signed policy (`pnpm owner policy-activate`).
+ * action fails closed until the owner activates an ML-DSA-signed policy (`pnpm owner-cli policy-activate`).
  * Usage: pnpm deploy:vault [--redeploy]
  */
 import { execFileSync } from "node:child_process";

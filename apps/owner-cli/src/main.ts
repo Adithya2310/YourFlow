@@ -2,14 +2,14 @@
  * Owner-only tooling. Holds the owner's ML-DSA secret key (~/.yourflow-owner/pq-owner.json) and
  * Hedera key (~/.yourflow-owner/owner.env). The agent process never imports this package.
  *
- *   pnpm owner pq-keygen [--force]
- *   pnpm owner policy-init
- *   pnpm owner policy-sign [--file config/policy.json] [--ttl-hours 168]
- *   pnpm owner policy-activate <state/policy-updates/vN.json>
- *   pnpm owner rotate-signer [--ttl-hours 1]
- *   pnpm owner status
- *   pnpm owner pq-demo         the AGENTS.md authorization cases against the real trust root, in memory only
- *   pnpm owner vault-reset [--usdc 420] [--hbar 60] [--agent-hbar 15]
+ *   pnpm owner-cli pq-keygen [--force]
+ *   pnpm owner-cli policy-init
+ *   pnpm owner-cli policy-sign [--file config/policy.json] [--ttl-hours 168]
+ *   pnpm owner-cli policy-activate <state/policy-updates/vN.json>
+ *   pnpm owner-cli rotate-signer [--ttl-hours 1]
+ *   pnpm owner-cli status
+ *   pnpm owner-cli pq-demo         the AGENTS.md authorization cases against the real trust root, in memory only
+ *   pnpm owner-cli vault-reset [--usdc 420] [--hbar 60] [--agent-hbar 15]
  *                              demo start state: cancel open reservations, vault USDC exactly --usdc,
  *                              vault HBAR at least --hbar, agent gas at least --agent-hbar
  */
@@ -67,7 +67,7 @@ function requireVault(): string {
   return v;
 }
 function readPqKey() {
-  if (!existsSync(PQ_KEY_PATH)) throw new Error(`${PQ_KEY_PATH} missing: run \`pnpm owner pq-keygen\``);
+  if (!existsSync(PQ_KEY_PATH)) throw new Error(`${PQ_KEY_PATH} missing: run \`pnpm owner-cli pq-keygen\``);
   const k = JSON.parse(readFileSync(PQ_KEY_PATH, "utf8"));
   return { publicKey: b64.decode(k.publicKey), secretKey: b64.decode(k.secretKey) };
 }
@@ -97,7 +97,7 @@ function base(action: PolicyPayload["action"], version: number, ttlHours: number
 switch (cmd) {
   case "pq-keygen": {
     if (existsSync(PQ_KEY_PATH) && !rest.includes("--force")) {
-      throw new Error(`${PQ_KEY_PATH} exists. Use \`pnpm owner rotate-signer\` to change keys (or --force before first use).`);
+      throw new Error(`${PQ_KEY_PATH} exists. Use \`pnpm owner-cli rotate-signer\` to change keys (or --force before first use).`);
     }
     const kp = generateKeypair();
     writePqKey(kp);
@@ -141,7 +141,7 @@ switch (cmd) {
     };
     Policy.parse(policy);
     writeFileSync("config/policy.json", JSON.stringify(policy, null, 2) + "\n");
-    console.log("✔ wrote config/policy.json (edit, then `pnpm owner policy-sign`)");
+    console.log("✔ wrote config/policy.json (edit, then `pnpm owner-cli policy-sign`)");
     break;
   }
 
@@ -156,13 +156,13 @@ switch (cmd) {
     const out = `state/policy-updates/v${version}.json`;
     writeFileSync(out, JSON.stringify(signed, null, 2) + "\n");
     console.log(`✔ signed policy v${version} for vault ${vault} (expires ${new Date(payload.expiresAt * 1000).toISOString()})`);
-    console.log(`  ${out}  — activate with: pnpm owner policy-activate ${out}`);
+    console.log(`  ${out}  — activate with: pnpm owner-cli policy-activate ${out}`);
     break;
   }
 
   case "policy-activate": {
     const file = rest[0];
-    if (!file) throw new Error("usage: pnpm owner policy-activate <signed-update.json>");
+    if (!file) throw new Error("usage: pnpm owner-cli policy-activate <signed-update.json>");
     const vault = requireVault();
     const store = loadPolicyStore(vault);
     const update = readSignedUpdate(file);

@@ -6,7 +6,7 @@
  * It drives the same engine steps `pnpm agent run` does, one at a time, so the reserved-but-short
  * state can be shown (and a buy refused) before the agent funds the bill.
  *
- *   pnpm owner vault-reset     first: 420 USDC in the vault, no open reservations (owner key)
+ *   pnpm owner-cli vault-reset     first: 420 USDC in the vault, no open reservations (owner key)
  *   pnpm demo [--pause]        --pause waits for Enter between acts (for recording)
  *
  * Stop `pnpm agent run` while this runs; both would act on the same mailbox and database.
@@ -88,16 +88,16 @@ try {
   const open = store
     .listInvoices(["DISCOVERED", "EXTRACTED", "VERIFIED", "RESERVED", "SWAP_SUBMITTED", "SWAP_CONFIRMED", "PAYMENT_SUBMITTED"])
     .map((i) => `${i.status} ${i.invoiceId ?? i.source.subject}`);
-  check(open.length === 0, `bills from an earlier run are still open (${open.join(", ")}): run \`pnpm owner vault-reset\`, then \`pnpm agent tick\``);
-  check(s0.totalReserved === 0n, "the vault has open reservations: run `pnpm owner vault-reset`");
-  check(s0.stable === VAULT_START, `the vault holds ${usdc(s0.stable)}, the demo starts from ${usdc(VAULT_START)}: run \`pnpm owner vault-reset\``);
+  check(open.length === 0, `bills from an earlier run are still open (${open.join(", ")}): run \`pnpm owner-cli vault-reset\`, then \`pnpm agent tick\``);
+  check(s0.totalReserved === 0n, "the vault has open reservations: run `pnpm owner-cli vault-reset`");
+  check(s0.stable === VAULT_START, `the vault holds ${usdc(s0.stable)}, the demo starts from ${usdc(VAULT_START)}: run \`pnpm owner-cli vault-reset\``);
 
   const vendor = active.policy.payments.vendors[0];
   check(vendor, "the active policy approves no vendor");
   const q = await quoteHbarForExactUsdc(mirror, SHORTFALL);
   const maxIn = addBps(q.amountIn, active.policy.trading.maxSlippageBps);
   check(maxIn <= BigInt(active.policy.trading.maxSwapInTinybar), `covering ${usdc(SHORTFALL)} needs up to ${formatUnits(maxIn, 8, 2)} HBAR, over the policy's per-swap cap`);
-  check(s0.hbar >= maxIn, `the vault holds ${formatUnits(s0.hbar, 8, 2)} HBAR, needs ${formatUnits(maxIn, 8, 2)}: run \`pnpm owner vault-reset\``);
+  check(s0.hbar >= maxIn, `the vault holds ${formatUnits(s0.hbar, 8, 2)} HBAR, needs ${formatUnits(maxIn, 8, 2)}: run \`pnpm owner-cli vault-reset\``);
   const vendorBefore = (await mirror.tokenBalance(vendor.payoutAccountId, TOKENS.USDC.id)) ?? 0n;
   ok(`vault holds ${usdc(s0.stable)} and ${formatUnits(s0.hbar, 8, 2)} HBAR; live quote: ${usdc(SHORTFALL)} costs ${formatUnits(q.amountIn, 8, 4)} HBAR`);
   ok(`approved vendor ${vendor.displayName} is paid at ${vendor.payoutAccountId} (holds ${usdc(vendorBefore)})`);

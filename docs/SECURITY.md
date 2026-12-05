@@ -43,7 +43,7 @@ What is implemented:
 - Policy changes, signer rotations, approved payees, and spending and trading limits are signed with ML-DSA-44 (FIPS 204) by a key the agent never holds.
 - The signed payload binds the domain `YourFlow/policy/v1`, the network and chain id, the vault, the action, the full policy, a monotonic version, and an expiry.
 - The agent verifies against a pinned initial public key. It rejects updates that are tampered with, stale, replayed, for the wrong vault, or expired, and keeps the last valid policy until it expires. With no valid policy it does nothing.
-- `pnpm owner pq-demo` runs these cases against the real trust root and owner key.
+- `pnpm owner-cli pq-demo` runs these cases against the real trust root and owner key.
 
 What is not post-quantum:
 - ML-DSA verification runs off-chain, in the agent. The vault checks that the installed digest matches but does not verify the ML-DSA signature itself.

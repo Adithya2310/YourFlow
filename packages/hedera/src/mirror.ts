@@ -43,6 +43,19 @@ export class Mirror {
   }
 
   /** Token balance in minor units, or null when the account is not associated with the token. */
+  /** New accounts reach the mirror node a few seconds after consensus. */
+  async waitForAccount(id: string, timeoutMs = 60_000) {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      try {
+        return await this.account(id);
+      } catch (e) {
+        if (!(e instanceof MirrorError && e.status === 404) || Date.now() > until) throw e;
+        await new Promise((r) => setTimeout(r, 2_000));
+      }
+    }
+  }
+
   async tokenBalance(accountId: string, tokenId: string): Promise<bigint | null> {
     const r = await this.get<{ tokens: { token_id: string; balance: number }[] }>(
       `/accounts/${accountId}/tokens?token.id=${tokenId}&limit=1`,

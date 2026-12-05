@@ -66,14 +66,16 @@ ML-DSA verification runs off-chain. Hedera transactions are still signed with EC
 
 ## Run it
 
-Requirements: Node 24, pnpm 10, Foundry 1.5, a Hedera testnet account (portal.hedera.com), and a Google account for a test mailbox.
+Requirements: Node 24, pnpm 10, Foundry 1.5, a Hedera testnet account with about 300 HBAR (portal.hedera.com), and a Google account for a test mailbox.
+
+At any point, `pnpm preflight` checks every step below without spending anything and names the next command to run. The step-by-step test guide is [docs/TESTING.md](docs/TESTING.md).
 
 ### 1. Install
 
 ```sh
 pnpm install
 pnpm contracts:setup && pnpm contracts:build
-cp .env.example .env        # choose LLM_PROVIDER and set its key
+cp .env.example .env              # choose LLM_PROVIDER and set its key
 ```
 
 ### 2. Owner keys (yours, outside the repo)
@@ -81,32 +83,34 @@ cp .env.example .env        # choose LLM_PROVIDER and set its key
 Create `~/.yourflow-owner/owner.env` with `OWNER_ACCOUNT_ID=0.0.x` and `OWNER_PRIVATE_KEY=...`, then:
 
 ```sh
-pnpm owner pq-keygen        # ML-DSA-44 key in ~/.yourflow-owner, public key pinned in config/trust.json
+pnpm owner-cli pq-keygen          # ML-DSA-44 key in ~/.yourflow-owner, public key pinned in config/trust.json
 ```
+
+On a machine that has no `~/.yourflow-owner/pq-owner.json` yet, this also replaces the committed `config/trust.json` with your key.
 
 ### 3. Hedera setup
 
 ```sh
-pnpm verify-pair            # read-only: token IDs, pool, live quote
-pnpm bootstrap:hedera       # agent + vendor accounts, USDC associations, HCS audit topic
-pnpm spike                  # owner buys 425 USDC on SaucerSwap, sends 1 USDC to the vendor
-pnpm deploy:vault           # vault (no admin key), funded with 420 USDC + 60 HBAR
-pnpm owner policy-init      # config/policy.json: vendor, payout account, caps, trading limits
-pnpm owner policy-sign      # ML-DSA-44 signature -> state/policy-updates/v1.json
-pnpm owner policy-activate state/policy-updates/v1.json   # verify, then install the digest in the vault
-pnpm owner status
+pnpm verify-pair                  # read-only: token IDs, pool, live quote
+pnpm bootstrap:hedera             # agent + vendor accounts, USDC associations, HCS audit topic
+pnpm spike                        # owner buys 425 USDC on SaucerSwap, sends 1 USDC to the vendor
+pnpm deploy:vault                 # vault (no admin key), funded with 420 USDC + 60 HBAR
+pnpm owner-cli policy-init        # config/policy.json: vendor, payout account, caps, trading limits
+pnpm owner-cli policy-sign        # ML-DSA-44 signature -> state/policy-updates/v1.json
+pnpm owner-cli policy-activate state/policy-updates/v1.json   # verify, then install the digest in the vault
+pnpm owner-cli status
 ```
 
 ### 4. Gmail
 
 1. Create a Google Cloud project with the Gmail API enabled.
 2. Set up an OAuth consent screen in testing mode, with the test mailbox added as a test user.
-3. Create a Desktop OAuth client and save its JSON as `.secrets/gmail-oauth-client.json`. Then:
+3. Create a Desktop OAuth client and save its JSON as `.secrets/gmail-oauth-client.json`. Then, signed in as the test mailbox both times:
 
 ```sh
-pnpm gmail:auth agent       # gmail.readonly, used by the agent
-pnpm gmail:auth seeder      # gmail.insert + gmail.labels, used only by the demo scripts
-pnpm seed setup             # creates the Bills label
+pnpm gmail:auth agent             # gmail.readonly, used by the agent
+pnpm gmail:auth seeder            # gmail.insert + gmail.labels, used only by the demo scripts
+pnpm seed setup                   # creates the Bills label
 ```
 
 Tokens in testing mode expire after 7 days.
@@ -114,20 +118,21 @@ Tokens in testing mode expire after 7 days.
 ### 5. Demo
 
 ```sh
-pnpm web                    # dashboard at http://localhost:3100
-pnpm owner vault-reset      # start state: 420 USDC, no open reservations
-pnpm demo                   # criteria 1-3, checked on the mirror node (--pause to step through)
-pnpm owner pq-demo          # signed update accepted; agent-signed, tampered, replayed, stale rejected; rotation
+pnpm preflight                    # everything green?
+pnpm web                          # dashboard at http://localhost:3100
+pnpm owner-cli vault-reset        # start state: 420 USDC, no open reservations, agent gas topped up
+pnpm demo                         # criteria 1-3, checked on the mirror node (--pause to step through)
+pnpm owner-cli pq-demo            # signed update accepted; agent-signed, tampered, replayed, stale rejected; rotation
 ```
 
 To run the agent on its own instead of the scripted demo:
 
 ```sh
-pnpm agent run              # poll Gmail and process bills continuously
-pnpm seed invoice 500 2     # 500 USDC due in 2 days
+pnpm agent run                    # poll Gmail and process bills continuously
+pnpm seed invoice 500 2           # 500 USDC due in 2 days
 pnpm seed payout-change
 pnpm seed forward
-pnpm agent propose-buy 100  # a trade proposal, checked against reservations
+pnpm agent propose-buy 100        # a trade proposal, checked against reservations
 ```
 
 ## Tests

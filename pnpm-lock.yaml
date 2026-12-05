@@ -204,9 +204,15 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      googleapis:
+        specifier: ^191.0.0
+        version: 191.0.0
       viem:
         specifier: ^2.58.10
         version: 2.58.10(typescript@7.0.2)(zod@4.6.7)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

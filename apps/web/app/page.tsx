@@ -262,7 +262,7 @@ function Review({ s }: { s: Snapshot }) {
             ))}
           </ul>
           <p className="hint">
-            Payout details only change through a new policy you sign: <code>pnpm owner policy-sign</code>
+            Payout details only change through a new policy you sign: <code>pnpm owner-cli policy-sign</code>
           </p>
         </>
       )}
@@ -297,7 +297,7 @@ function PolicyPanel({ s }: { s: Snapshot }) {
       <h3>Signed policy</h3>
       {!p ? (
         <p className="sub">
-          {s.policyError ?? "No signed policy yet."} The owner signs one with <code>pnpm owner policy-sign</code>.
+          {s.policyError ?? "No signed policy yet."} The owner signs one with <code>pnpm owner-cli policy-sign</code>.
         </p>
       ) : (
         <dl className="kv">

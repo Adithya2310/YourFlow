@@ -9,6 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preflight": "tsx scripts/preflight.ts",
     "verify-pair": "tsx scripts/verify-pair.ts",
     "bootstrap:hedera": "tsx scripts/bootstrap-hedera.ts",
     "spike": "tsx scripts/spike-swap-pay.ts",
@@ -16,7 +17,7 @@
     "gmail:auth": "tsx scripts/gmail-auth.ts",
     "seed": "tsx scripts/seed-invoices.ts",
     "agent": "tsx apps/agent/src/main.ts",
-    "owner": "tsx apps/owner-cli/src/main.ts",
+    "owner-cli": "tsx apps/owner-cli/src/main.ts",
     "demo": "tsx scripts/demo.ts",
     "web": "pnpm --filter @yourflow/web dev",
     "contracts:build": "cd contracts && forge build",

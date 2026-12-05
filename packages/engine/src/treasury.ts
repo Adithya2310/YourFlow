@@ -211,6 +211,9 @@ cite the concrete numbers.`,
     if (Date.now() - quotedAt > policy.trading.quoteMaxAgeSeconds * 1000) {
       const fresh = await quoteHbarForExactUsdc(mirror, amountOut);
       max = addBps(fresh.amountIn, policy.trading.maxSlippageBps);
+      // The price moved since the decision: re-check the cap rather than send a swap the vault must revert.
+      const cap = BigInt(policy.trading.maxSwapInTinybar);
+      if (max > cap) throw new Error(`fresh quote needs up to ${hbar(max)}, over the per-swap cap ${hbar(cap)}; will re-decide next tick`);
     }
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 120);
     const hbarBefore = (await vault.state()).hbar;

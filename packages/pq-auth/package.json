@@ -1,0 +1,12 @@
+{
+  "name": "@yourflow/pq-auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "@noble/post-quantum": "0.7.1",
+    "@noble/hashes": "^2.4.0"
+  }
+}

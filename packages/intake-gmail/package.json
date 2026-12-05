@@ -1,0 +1,16 @@
+{
+  "name": "@yourflow/intake-gmail",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "googleapis": "^191.0.0",
+    "google-auth-library": "^11.3.4",
+    "unpdf": "^2.2.3",
+    "pdf-lib": "^1.17.1"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@yourflow/owner-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "@yourflow/hedera": "workspace:*",
+    "@yourflow/pq-auth": "workspace:*",
+    "viem": "^2.58.10"
+  }
+}

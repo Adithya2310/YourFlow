@@ -203,6 +203,9 @@ function Bill({ inv, s }: { inv: Snapshot["invoices"][number]; s: Snapshot }) {
           </ul>
         </div>
       )}
+      {inv.status === "REJECTED" && (
+        <div className="outcome dup">{inv.reviewReasons[0] ?? "Rejected"}. Nothing was paid for it.</div>
+      )}
       {inv.status === "DUPLICATE" && (
         <div className="outcome dup">Duplicate of an earlier bill ({inv.reviewReasons[0]?.toLowerCase()}). It will not be paid again.</div>
       )}

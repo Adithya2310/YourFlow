@@ -36,6 +36,8 @@ export const VAULT_GAS = {
   pay: 600_000,
   setMandate: 900_000,
   associateStablecoin: 1_000_000,
+  cancelReservation: 200_000,
+  withdrawStable: 600_000,
   fund: 100_000,
 } as const;
 

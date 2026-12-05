@@ -8,11 +8,29 @@
  *   pnpm owner policy-activate <state/policy-updates/vN.json>
  *   pnpm owner rotate-signer [--ttl-hours 1]
  *   pnpm owner status
+ *   pnpm owner vault-reset [--usdc 420] [--hbar 60]   demo start state: cancel open reservations,
+ *                                                     set vault USDC to exactly --usdc, HBAR to at least --hbar
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { NETWORK, POLICY_DOMAIN, Policy, type PolicyPayload, formatUnits } from "@yourflow/core";
-import { OWNER_DIR, VAULT_GAS, VaultClient, clientFor, hashscan, loadOwner, toLongZero } from "@yourflow/hedera";
+import { NETWORK, POLICY_DOMAIN, Policy, SAUCERSWAP, TOKENS, type PolicyPayload, addBps, formatUnits, parseUnits } from "@yourflow/core";
+import {
+  HBAR_TO_USDC_PATH,
+  Mirror,
+  OWNER_DIR,
+  V1_ROUTER_ABI,
+  VAULT_ABI,
+  VAULT_GAS,
+  VaultClient,
+  clientFor,
+  executeContract,
+  hashscan,
+  loadOwner,
+  quoteHbarForExactUsdc,
+  toLongZero,
+  transferToken,
+} from "@yourflow/hedera";
+import { encodeEventTopics, encodeFunctionData } from "viem";
 import {
   ALG,
   TRUST_PATH,
@@ -207,6 +225,65 @@ switch (cmd) {
     console.log(`on-chain:  mandate v${s.policyVersion} ${s.policyHash}, expires ${new Date(Number(s.mandateExpiresAt) * 1000).toISOString()}`);
     console.log(`           USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
     console.log(active && active.digest.toLowerCase() === s.policyHash.toLowerCase() ? "✔ on-chain mandate matches the verified policy" : "✘ on-chain mandate does NOT match the verified policy");
+    break;
+  }
+
+  case "vault-reset": {
+    // Owner authority only: the agent has no way to cancel reservations or move funds out.
+    const vault = requireVault();
+    const targetUsdc = parseUnits(flag("usdc", "420")!, 6);
+    const minHbar = parseUnits(flag("hbar", "60")!, 8);
+    const mirror = new Mirror();
+    const owner = await loadOwner(mirror);
+    const ownerId = owner.accountId.toString();
+    const client = clientFor(owner);
+    const vc = new VaultClient(vault, mirror);
+    const must = async (label: string, p: Promise<{ ok: boolean; txId: string; status: string; error?: string | null }>) => {
+      const r = await p;
+      if (!r.ok) throw new Error(`${label} failed: ${r.status} ${r.error ?? ""}  ${hashscan.tx(r.txId)}`);
+      await mirror.waitForTransaction(r.txId);
+      console.log(`✔ ${label}  ${hashscan.tx(r.txId)}`);
+    };
+
+    // 1. Open reservations, found from the vault's own Reserved events (not from the agent's database).
+    const [topic0] = encodeEventTopics({ abi: VAULT_ABI, eventName: "Reserved" });
+    const keys = [...new Set((await mirror.contractLogs(vault, topic0 as `0x${string}`)).map((l) => l.topics[1] as `0x${string}`))];
+    for (const key of keys) {
+      if ((await vc.reservation(key)).status !== "Reserved") continue;
+      await must(`cancelled open reservation ${key.slice(0, 10)}…`, vc.write(client, "cancelReservation", [key], { gas: VAULT_GAS.cancelReservation }));
+    }
+
+    // 2. Stablecoin to exactly the target, buying any missing USDC with an exact-output swap.
+    let s = await vc.state();
+    if (s.stable > targetUsdc) {
+      await must(`withdrew ${formatUnits(s.stable - targetUsdc, 6)} USDC to the owner`, vc.write(client, "withdrawStable", [s.stable - targetUsdc], { gas: VAULT_GAS.withdrawStable }));
+    } else if (s.stable < targetUsdc) {
+      const need = targetUsdc - s.stable;
+      const held = (await mirror.tokenBalance(ownerId, TOKENS.USDC.id)) ?? 0n;
+      if (held < need) {
+        const buy = need - held;
+        const q = await quoteHbarForExactUsdc(mirror, buy);
+        const maxIn = addBps(q.amountIn, 100); // the router refunds whatever it does not use
+        const data = encodeFunctionData({
+          abi: V1_ROUTER_ABI,
+          functionName: "swapETHForExactTokens",
+          args: [buy, [...HBAR_TO_USDC_PATH], toLongZero(ownerId), BigInt(now() + 300)],
+        });
+        await must(
+          `owner bought ${formatUnits(buy, 6)} USDC for at most ${formatUnits(maxIn, 8, 4)} HBAR on SaucerSwap`,
+          executeContract(client, SAUCERSWAP.v1Router, data, { gas: 1_500_000, payableTinybar: maxIn }),
+        );
+      }
+      await must(`sent ${formatUnits(need, 6)} USDC to the vault`, transferToken(client, TOKENS.USDC.id, ownerId, vault, need));
+    }
+
+    // 3. HBAR the agent may sell to cover a shortfall.
+    s = await vc.state();
+    if (s.hbar < minHbar) await must(`sent ${formatUnits(minHbar - s.hbar, 8, 4)} HBAR to the vault`, vc.fundHbar(client, minHbar - s.hbar));
+
+    s = await vc.state();
+    console.log(`vault ${vault}: USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
+    client.close();
     break;
   }
 

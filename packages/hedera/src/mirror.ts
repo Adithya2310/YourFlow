@@ -57,6 +57,19 @@ export class Mirror {
     );
   }
 
+  /** Every log a contract emitted with `topic0` (an event selector), oldest first, following pagination. */
+  async contractLogs(contractId: string, topic0: `0x${string}`): Promise<{ topics: `0x${string}`[]; data: `0x${string}`; transaction_hash: string }[]> {
+    type Page = { logs: { topics: `0x${string}`[]; data: `0x${string}`; transaction_hash: string }[]; links: { next: string | null } };
+    const out: Page["logs"] = [];
+    let path: string | null = `/contracts/${contractId}/results/logs?topic0=${topic0}&order=asc&limit=100`;
+    while (path) {
+      const page: Page = await this.get<Page>(path);
+      out.push(...page.logs);
+      path = page.links.next ? page.links.next.replace(/^\/api\/v1/, "") : null;
+    }
+    return out;
+  }
+
   async contract(id: string) {
     return this.get<{ contract_id: string; evm_address: string; runtime_bytecode: string | null }>(`/contracts/${id}`);
   }

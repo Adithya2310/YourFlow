@@ -80,6 +80,14 @@ export class Store {
     return !!this.db.prepare("select 1 from processed_messages where connector = ? and message_id = ?").get(connector, messageId);
   }
 
+  /** The invoice record a processed message produced, if any. */
+  invoiceForMessage(connector: string, messageId: string): InvoiceRecord | null {
+    const row = this.db
+      .prepare("select invoice_id from processed_messages where connector = ? and message_id = ?")
+      .get(connector, messageId) as { invoice_id: string | null } | undefined;
+    return row?.invoice_id ? this.getInvoice(row.invoice_id) : null;
+  }
+
   markProcessed(connector: string, messageId: string, invoiceId: string | null) {
     this.db
       .prepare("insert or ignore into processed_messages(connector, message_id, invoice_id, processed_at) values (?,?,?,?)")

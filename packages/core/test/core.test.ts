@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBps, canonicalJson, formatUnits, parseUnits } from "../src/index.ts";
+import { addBps, canonicalJson, formatUnits, parseUnits, subBps } from "../src/index.ts";
 
 describe("money", () => {
   it("parses and formats USDC minor units", () => {
@@ -17,6 +17,10 @@ describe("money", () => {
   it("adds basis points rounding up", () => {
     expect(addBps(10_000n, 50)).toBe(10_050n);
     expect(addBps(1n, 1)).toBe(2n);
+    // min-out rounds down, so the bound never exceeds the slippage the owner allowed
+    expect(subBps(10_000n, 100)).toBe(9_900n);
+    expect(subBps(199n, 100)).toBe(197n);
+    expect(() => subBps(1n, 10_001)).toThrow();
   });
 });
 

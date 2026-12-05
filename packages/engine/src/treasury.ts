@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Client } from "@hiero-ledger/sdk";
-import { addBps, formatUnits, type InvoiceRecord, type Policy } from "@yourflow/core";
+import { addBps, formatUnits, subBps, type InvoiceRecord, type Policy } from "@yourflow/core";
 import {
   type Mirror,
   type VaultClient,
@@ -8,6 +8,7 @@ import {
   VAULT_GAS,
   hashscan,
   quoteHbarForExactUsdc,
+  quoteHbarOutForUsdc,
   toLongZero,
 } from "@yourflow/hedera";
 import { generateJson, type LlmProvider } from "@yourflow/llm";
@@ -66,6 +67,7 @@ export class Treasury {
     if (!vendor || !inv.invoiceKey || !inv.amount) throw new Error(`invoice ${inv.id} is not resolvable against policy v${active.version}`);
     const amount = BigInt(inv.amount);
     const onchain = await vault.reservation(inv.invoiceKey as `0x${string}`);
+    if (onchain.status === "Cancelled") return this.rejectCancelled(inv);
     if (onchain.status !== "None") {
       // Already recorded on-chain (e.g. crash after submit): adopt it, never re-submit.
       store.update(inv.id, { status: onchain.status === "Paid" ? "PAID" : "RESERVED" });
@@ -111,6 +113,10 @@ export class Treasury {
     const policy = active.policy;
     const s = await vault.state();
     assertMandate(active, s);
+    if ((await vault.reservation(inv.invoiceKey as `0x${string}`)).status === "Cancelled") {
+      await this.rejectCancelled(inv);
+      return "review";
+    }
     if (s.shortfall === 0n) return "paid_ready";
 
     const quote = await quoteHbarForExactUsdc(mirror, s.shortfall);
@@ -252,6 +258,7 @@ cite the concrete numbers.`,
     const amount = BigInt(inv.amount!);
     if (s.stable < amount) throw new Error(`vault holds ${usdc(s.stable)}, invoice needs ${usdc(amount)}`);
     const onchain = await vault.reservation(inv.invoiceKey as `0x${string}`);
+    if (onchain.status === "Cancelled") return this.rejectCancelled(inv);
     if (onchain.status === "Paid") {
       store.update(inv.id, { status: "PAID" });
       store.event(inv.id, "payment_adopted", { note: "already paid on-chain" });
@@ -314,6 +321,12 @@ cite the concrete numbers.`,
     store.event(inv.id, "reconciled", { txId, result: "never reached consensus", onchain: inv.status });
   }
 
+  /** The owner cancelled this bill's reservation in the vault. Final: the key can never be reserved again. */
+  private async rejectCancelled(inv: InvoiceRecord) {
+    this.d.store.update(inv.id, { status: "REJECTED", reviewReasons: ["The owner cancelled this bill's reservation in the vault"] });
+    this.d.store.event(inv.id, "reservation_cancelled", { invoiceKey: inv.invoiceKey });
+  }
+
   /**
    * A trading proposal: spend `amountIn` USDC on HBAR. Reserved stablecoin always wins: the
    * off-chain policy blocks it first, and a free on-chain dry run shows the vault would revert too.
@@ -338,10 +351,19 @@ cite the concrete numbers.`,
       await this.d.audit.publish("trade_blocked", { policyVersion: active.version, reason: "reserved_funds", onchain: sim.ok ? "accept" : sim.error });
       return { blocked: true as const, reasons, onchain };
     }
-    const r = await vault.write(this.d.agentClient, "buyHbarWithStable", [amountIn, 1n, BigInt(Math.floor(Date.now() / 1000) + 120)], {
+    // Fresh exact-input quote; the vault's router call reverts if the pool pays less than this.
+    const quotedOut = await quoteHbarOutForUsdc(this.d.mirror, amountIn);
+    const minOut = subBps(quotedOut, active.policy.trading.maxSlippageBps);
+    const r = await vault.write(this.d.agentClient, "buyHbarWithStable", [amountIn, minOut, BigInt(Math.floor(Date.now() / 1000) + 120)], {
       gas: VAULT_GAS.buyHbarWithStable,
     });
-    store.recordTrade({ kind: `buy HBAR with ${usdc(amountIn)} (${why})`, amountIn, status: "EXECUTED", reason: r.ok ? "within policy" : `reverted: ${r.error ?? r.status}`, onchainCheck: r.txId });
+    store.recordTrade({
+      kind: `buy HBAR with ${usdc(amountIn)} (${why})`,
+      amountIn,
+      status: "EXECUTED",
+      reason: r.ok ? `within policy, min ${minOut} tinybar out` : `reverted: ${r.error ?? r.status}`,
+      onchainCheck: r.txId,
+    });
     return { blocked: false as const, txId: r.txId, ok: r.ok };
   }
 }

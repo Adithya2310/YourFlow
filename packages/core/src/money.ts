@@ -28,3 +28,9 @@ export function addBps(a: bigint, bps: number): bigint {
   const num = a * BigInt(10_000 + bps);
   return (num + 9_999n) / 10_000n;
 }
+
+/** floor(a * (10_000 - bps) / 10_000): a minimum-output bound below a quote. */
+export function subBps(a: bigint, bps: number): bigint {
+  if (bps < 0 || bps > 10_000) throw new Error(`bps out of range: ${bps}`);
+  return (a * BigInt(10_000 - bps)) / 10_000n;
+}

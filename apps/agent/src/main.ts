@@ -6,36 +6,11 @@
  *   pnpm agent status           vault + invoices summary
  */
 import { formatUnits, parseUnits } from "@yourflow/core";
-import { createRuntime } from "./runtime.ts";
+import { HEARTBEAT_KEY, type Runtime, createRuntime, pollGmail } from "./runtime.ts";
 
 const [cmd = "run", arg] = process.argv.slice(2);
 
-async function pollOnce(rt: Awaited<ReturnType<typeof createRuntime>>) {
-  if (!rt.poller) return;
-  const ids = await rt.poller.poll();
-  for (const id of ids) {
-    if (rt.store.isProcessed("gmail", id)) continue;
-    const m = await rt.poller.fetch(id);
-    console.log(`📨 ${m.subject}  (${m.from})`);
-    try {
-      const inv = await rt.engine.ingest({
-        source: m.source,
-        message: {
-          subject: m.subject,
-          from: m.from,
-          date: m.date,
-          bodyText: m.bodyText,
-          attachments: m.attachments.map((a) => ({ filename: a.filename, mimeType: a.mimeType, text: a.text })),
-        },
-      });
-      if (inv) console.log(`   -> ${inv.status}${inv.reviewReasons.length ? `: ${inv.reviewReasons.join("; ")}` : ""}`);
-    } catch (err) {
-      console.error(`   ✘ ${(err as Error).message}`);
-    }
-  }
-}
-
-function printStatus(rt: Awaited<ReturnType<typeof createRuntime>>) {
+function printStatus(rt: Runtime) {
   for (const inv of rt.store.listInvoices()) {
     const amt = inv.amount ? `${formatUnits(BigInt(inv.amount), 6)} USDC` : "-";
     console.log(`${inv.status.padEnd(18)} ${amt.padStart(14)}  ${inv.invoiceId ?? ""}  ${inv.source.subject}`);
@@ -50,8 +25,9 @@ switch (cmd) {
     console.log(`YourFlow agent ${rt.agent.accountId} | vault ${rt.d.vault} | LLM ${rt.llm.name}/${rt.llm.model} | audit topic ${rt.d.auditTopic}`);
     const every = Number(process.env.GMAIL_POLL_SECONDS || 15) * 1000;
     do {
+      if (cmd === "run") rt.store.set(HEARTBEAT_KEY, new Date().toISOString());
       try {
-        await pollOnce(rt);
+        await pollGmail(rt);
         await rt.engine.tick();
       } catch (err) {
         // e.g. no valid policy: fail closed, keep polling so a new owner activation is picked up.

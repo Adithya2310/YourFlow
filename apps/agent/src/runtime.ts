@@ -4,9 +4,10 @@
  * ML-DSA public key, and the verified policy log. It never imports owner keys.
  */
 import { existsSync, readFileSync } from "node:fs";
+import type { InvoiceRecord } from "@yourflow/core";
 import { Engine, HcsAudit, Store, Treasury } from "@yourflow/engine";
 import { Mirror, VaultClient, clientFor, loadSecretAccount } from "@yourflow/hedera";
-import { AGENT_SCOPES, GmailPoller, authorizedClient } from "@yourflow/intake-gmail";
+import { AGENT_SCOPES, type FetchedMessage, GmailPoller, authorizedClient } from "@yourflow/intake-gmail";
 import { providerFromEnv } from "@yourflow/llm";
 import { type ActivePolicy, loadPolicyStore } from "@yourflow/pq-auth";
 
@@ -53,4 +54,46 @@ export async function createRuntime(opts: { gmail: boolean }) {
     poller = new GmailPoller(authorizedClient(AGENT_GMAIL_TOKEN), process.env.GMAIL_LABEL || "Bills", store);
   }
   return { d, mirror, agent, agentClient, store, vault, llm, audit, policy, treasury, engine, poller };
+}
+
+export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
+
+/** The connector-neutral intake record for a fetched Gmail message (attachments as extracted text). */
+export function intakeFromGmail(m: FetchedMessage) {
+  return {
+    source: m.source,
+    message: {
+      subject: m.subject,
+      from: m.from,
+      date: m.date,
+      bodyText: m.bodyText,
+      attachments: m.attachments.map((a) => ({ filename: a.filename, mimeType: a.mimeType, text: a.text })),
+    },
+  };
+}
+
+/** Written by `pnpm agent run` each loop, so a second driver (the demo) can refuse to race it. */
+export const HEARTBEAT_KEY = "agent:heartbeat";
+
+/**
+ * One Gmail poll: every new message in the label is fetched and ingested exactly once (the store
+ * remembers processed message ids, so a reopened or re-labelled message is never handled twice).
+ */
+export async function pollGmail(rt: Runtime, log: (line: string) => void = console.log) {
+  const out: { messageId: string; invoice: InvoiceRecord | null }[] = [];
+  if (!rt.poller) return out;
+  for (const id of await rt.poller.poll()) {
+    if (rt.store.isProcessed("gmail", id)) continue;
+    const m = await rt.poller.fetch(id);
+    log(`📨 ${m.subject}  (${m.from})`);
+    try {
+      const invoice = await rt.engine.ingest(intakeFromGmail(m));
+      if (invoice) log(`   -> ${invoice.status}${invoice.reviewReasons.length ? `: ${invoice.reviewReasons.join("; ")}` : ""}`);
+      out.push({ messageId: id, invoice });
+    } catch (err) {
+      log(`   ✘ ${(err as Error).message}`);
+      out.push({ messageId: id, invoice: null });
+    }
+  }
+  return out;
 }

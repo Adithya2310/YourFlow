@@ -19,6 +19,7 @@ export const V1_PAIR_ABI = parseAbi([
 ]);
 
 export const HBAR_TO_USDC_PATH = [toLongZero(TOKENS.WHBAR.id), toLongZero(TOKENS.USDC.id)] as const;
+export const USDC_TO_HBAR_PATH = [toLongZero(TOKENS.USDC.id), toLongZero(TOKENS.WHBAR.id)] as const;
 
 export interface ExactOutQuote {
   /** USDC minor units requested. */
@@ -43,8 +44,8 @@ export async function quoteHbarForExactUsdc(mirror: Mirror, usdcOut: bigint): Pr
   return { amountOut: usdcOut, amountIn, quotedAt: Date.now(), venue: SAUCERSWAP.venue };
 }
 
-/** USDC minor units received for `tinybarIn`. */
-export async function quoteUsdcForExactHbar(mirror: Mirror, tinybarIn: bigint): Promise<bigint> {
+/** USDC minor units received for exactly `tinybarIn` (HBAR -> USDC, exact input). */
+export async function quoteUsdcOutForHbar(mirror: Mirror, tinybarIn: bigint): Promise<bigint> {
   const data = encodeFunctionData({
     abi: V1_ROUTER_ABI,
     functionName: "getAmountsOut",
@@ -54,6 +55,20 @@ export async function quoteUsdcForExactHbar(mirror: Mirror, tinybarIn: bigint): 
   const amounts = decodeFunctionResult({ abi: V1_ROUTER_ABI, functionName: "getAmountsOut", data: raw });
   const out = amounts[amounts.length - 1];
   if (out === undefined) throw new Error("router returned no output amount");
+  return out;
+}
+
+/** Tinybars received for exactly `usdcIn` (USDC -> HBAR, exact input): sizes the vault's buy min-out. */
+export async function quoteHbarOutForUsdc(mirror: Mirror, usdcIn: bigint): Promise<bigint> {
+  const data = encodeFunctionData({
+    abi: V1_ROUTER_ABI,
+    functionName: "getAmountsOut",
+    args: [usdcIn, [...USDC_TO_HBAR_PATH]],
+  });
+  const raw = await mirror.call({ to: SAUCERSWAP.v1Router, data });
+  const amounts = decodeFunctionResult({ abi: V1_ROUTER_ABI, functionName: "getAmountsOut", data: raw });
+  const out = amounts[amounts.length - 1];
+  if (out === undefined || out <= 0n) throw new Error("router returned no output amount");
   return out;
 }
 

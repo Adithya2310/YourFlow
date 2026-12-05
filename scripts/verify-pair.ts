@@ -3,7 +3,7 @@
  * Exits non-zero if any pinned id, router function, or pool liquidity is wrong.
  */
 import { SAUCERSWAP, TOKENS, formatUnits, parseUnits } from "@yourflow/core";
-import { HBAR_TO_USDC_PATH, Mirror, V1_ROUTER_ABI, fromLongZero, poolReserves, quoteHbarForExactUsdc, quoteUsdcForExactHbar } from "@yourflow/hedera";
+import { HBAR_TO_USDC_PATH, Mirror, V1_ROUTER_ABI, fromLongZero, poolReserves, quoteHbarForExactUsdc, quoteUsdcOutForHbar } from "@yourflow/hedera";
 import { decodeFunctionResult, encodeFunctionData, toFunctionSelector } from "viem";
 
 const mirror = new Mirror();
@@ -53,7 +53,7 @@ check(q.amountIn > 0n, `quote: exactly 80 USDC costs ${formatUnits(q.amountIn, 8
 const reserveBuy = parseUnits("420", 6);
 const q420 = await quoteHbarForExactUsdc(mirror, reserveBuy);
 check(q420.amountIn > 0n, `quote: exactly 420 USDC (vault seed) costs ${formatUnits(q420.amountIn, 8, 4)} HBAR`);
-const out = await quoteUsdcForExactHbar(mirror, 100_00000000n);
+const out = await quoteUsdcOutForHbar(mirror, 100_00000000n);
 console.log(`  100 HBAR -> ${formatUnits(out, 6, 4)} USDC`);
 
 if (failures.length) {

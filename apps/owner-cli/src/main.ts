@@ -8,6 +8,7 @@
  *   pnpm owner policy-activate <state/policy-updates/vN.json>
  *   pnpm owner rotate-signer [--ttl-hours 1]
  *   pnpm owner status
+ *   pnpm owner pq-demo         the AGENTS.md authorization cases against the real trust root, in memory only
  *   pnpm owner vault-reset [--usdc 420] [--hbar 60]   demo start state: cancel open reservations,
  *                                                     set vault USDC to exactly --usdc, HBAR to at least --hbar
  */
@@ -33,6 +34,9 @@ import {
 import { encodeEventTopics, encodeFunctionData } from "viem";
 import {
   ALG,
+  type ApplyResult,
+  NoValidPolicy,
+  type RejectReason,
   TRUST_PATH,
   b64,
   generateKeypair,
@@ -225,6 +229,59 @@ switch (cmd) {
     console.log(`on-chain:  mandate v${s.policyVersion} ${s.policyHash}, expires ${new Date(Number(s.mandateExpiresAt) * 1000).toISOString()}`);
     console.log(`           USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
     console.log(active && active.digest.toLowerCase() === s.policyHash.toLowerCase() ? "✔ on-chain mandate matches the verified policy" : "✘ on-chain mandate does NOT match the verified policy");
+    break;
+  }
+
+  case "pq-demo": {
+    // Every case runs against the pinned trust root, the verified policy log and the owner's real
+    // ML-DSA key, on an in-memory copy of the policy store. Nothing is saved or sent on-chain.
+    const vault = requireVault();
+    const store = loadPolicyStore(vault);
+    const owner = readPqKey();
+    const policy = Policy.parse(JSON.parse(readFileSync(flag("file", "config/policy.json")!, "utf8")));
+    const v = store.highestVersion;
+    const setPolicy = (version: number, p: Policy = policy) => ({ ...base("set_policy", version, 1), policy: p }) as PolicyPayload;
+    let failed = 0;
+    const show = (name: string, r: ApplyResult, want: "accepted" | RejectReason) => {
+      const got = r.ok ? "accepted" : r.reason;
+      if (got !== want) failed++;
+      console.log(`${got === want ? "✔" : "✘"} ${name.padEnd(58)} ${got}${got === want ? "" : ` (expected ${want})`}`);
+    };
+    console.log(`trust root ${TRUST_PATH}, vault ${vault}, verified log at v${v}\n`);
+
+    const good = sign(setPolicy(v + 1), owner.secretKey);
+    show(`owner signs policy v${v + 1}`, store.apply(good), "accepted");
+
+    const agentKey = generateKeypair(); // any ML-DSA key the agent or relayer could hold
+    show(`agent/relayer key signs policy v${v + 2}`, store.apply(sign(setPolicy(v + 2), agentKey.secretKey)), "BAD_SIGNATURE");
+
+    const tampered = structuredClone(sign(setPolicy(v + 2), owner.secretKey));
+    if (tampered.payload.action === "set_policy") tampered.payload.policy.payments.vendors[0]!.payoutAccountId = "0.0.4242424";
+    show("payout account changed after the owner signed", store.apply(tampered), "BAD_SIGNATURE");
+
+    show(`replay of the accepted v${v + 1}`, store.apply(good), "STALE_OR_REPLAYED");
+    show("owner-signed update for a different vault", store.apply(sign({ ...setPolicy(v + 2), vault: "0.0.1" }, owner.secretKey)), "WRONG_VAULT");
+    show("owner-signed update that already expired", store.apply(sign({ ...setPolicy(v + 2), issuedAt: now() - 7200, expiresAt: now() - 3600 }, owner.secretKey)), "EXPIRED");
+
+    const next = generateKeypair();
+    const rotate = { ...base("rotate_signer", v + 2, 1), newSignerPublicKey: b64.encode(next.publicKey) } as PolicyPayload;
+    show(`owner rotates the signer key (v${v + 2})`, store.apply(sign(rotate, owner.secretKey)), "accepted");
+    show(`retired owner key signs v${v + 3}`, store.apply(sign(setPolicy(v + 3), owner.secretKey)), "BAD_SIGNATURE");
+    show(`new owner key signs v${v + 3}`, store.apply(sign(setPolicy(v + 3), next.secretKey)), "accepted");
+
+    const activeVersion = store.active()?.version;
+    if (activeVersion !== v + 3) failed++;
+    console.log(`${activeVersion === v + 3 ? "✔" : "✘"} ${"rejected updates leave the last valid policy in force".padEnd(58)} v${activeVersion}`);
+    try {
+      loadPolicyStore(vault, { logPath: join(OWNER_DIR, "no-such-policy-log.json") }).requireActive();
+      failed++;
+      console.log("✘ with no valid policy the agent would still act");
+    } catch (e) {
+      if (!(e instanceof NoValidPolicy)) throw e;
+      console.log(`✔ ${"no valid policy: the agent fails closed".padEnd(58)} ${e.message}`);
+    }
+    console.log(`\nNothing was saved: ${PQ_KEY_PATH} and the policy log are unchanged.`);
+    if (failed) process.exitCode = 1;
     break;
   }
 

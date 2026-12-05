@@ -21,3 +21,4 @@ contracts/broadcast/
 
 # local tool output
 .playwright-mcp/
+contracts/lib/

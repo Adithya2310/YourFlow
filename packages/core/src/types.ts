@@ -87,6 +87,7 @@ export type SignedPolicyUpdate = z.infer<typeof SignedPolicyUpdate>;
 
 export const InvoiceStatus = z.enum([
   "DISCOVERED",
+  "IGNORED",
   "EXTRACTED",
   "REVIEW",
   "VERIFIED",
@@ -129,6 +130,8 @@ export const ExtractedInvoice = z.object({
   requestsPayoutChange: z.boolean(),
   /** The email/attachment contains a wallet address or bank details. Never used for payout. */
   containsPayoutInstructions: z.boolean(),
+  /** The Hedera account / EVM address / IBAN mentioned as the payout destination, or "" if none. Evidence only. */
+  mentionedPayoutAccount: z.string(),
   /** Totals disagree anywhere (body vs PDF, line items vs total). */
   conflictingTotals: z.boolean(),
   /** Forwarded copy, reminder, or re-send of an earlier invoice. */

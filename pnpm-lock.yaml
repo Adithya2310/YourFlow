@@ -42,6 +42,30 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/engine:
+    dependencies:
+      '@hiero-ledger/sdk':
+        specifier: ^2.91.0
+        version: 2.91.0
+      '@yourflow/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yourflow/hedera':
+        specifier: workspace:*
+        version: link:../hedera
+      '@yourflow/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@yourflow/pq-auth':
+        specifier: workspace:*
+        version: link:../pq-auth
+      viem:
+        specifier: ^2.58.10
+        version: 2.58.10(typescript@7.0.2)(zod@4.6.7)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/hedera:
     dependencies:
       '@hiero-ledger/sdk':

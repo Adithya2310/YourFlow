@@ -9,6 +9,8 @@ create table if not exists invoices (
   id text primary key,
   status text not null,
   source_json text not null,
+  -- Private, local only: the untrusted message text, kept so extraction can be retried.
+  message_json text,
   extracted_json text,
   vendor_id text,
   invoice_id text,
@@ -86,12 +88,12 @@ export class Store {
 
   // ------------------------------------------------------------------ invoices
 
-  createInvoice(source: SourceRef): InvoiceRecord {
+  createInvoice(source: SourceRef, message: unknown): InvoiceRecord {
     const now = new Date().toISOString();
     const id = randomUUID();
     this.db
-      .prepare("insert into invoices(id, status, source_json, created_at, updated_at) values (?,?,?,?,?)")
-      .run(id, "DISCOVERED", JSON.stringify(source), now, now);
+      .prepare("insert into invoices(id, status, source_json, message_json, created_at, updated_at) values (?,?,?,?,?,?)")
+      .run(id, "DISCOVERED", JSON.stringify(source), JSON.stringify(message), now, now);
     this.event(id, "discovered", { connector: source.connector, subject: source.subject, from: source.from });
     return this.getInvoice(id)!;
   }
@@ -99,6 +101,11 @@ export class Store {
   getInvoice(id: string): InvoiceRecord | null {
     const row = this.db.prepare("select * from invoices where id = ?").get(id) as Record<string, unknown> | undefined;
     return row ? toRecord(row) : null;
+  }
+
+  message<T>(id: string): T | null {
+    const row = this.db.prepare("select message_json from invoices where id = ?").get(id) as { message_json: string | null } | undefined;
+    return row?.message_json ? (JSON.parse(row.message_json) as T) : null;
   }
 
   findLiveByKey(invoiceKey: string): InvoiceRecord | null {
@@ -109,7 +116,9 @@ export class Store {
   }
 
   findByAttachmentHash(sha256: string, excludeId: string): InvoiceRecord | null {
-    const rows = this.db.prepare("select * from invoices where id != ? and duplicate_of is null").all(excludeId) as Record<string, unknown>[];
+    const rows = this.db
+      .prepare("select * from invoices where id != ? and duplicate_of is null and status not in ('IGNORED') order by created_at")
+      .all(excludeId) as Record<string, unknown>[];
     const hit = rows.map(toRecord).find((r) => r.source.attachmentSha256 === sha256);
     return hit ?? null;
   }

@@ -1,0 +1,26 @@
+{
+  "name": "@yourflow/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100"
+  },
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "@yourflow/engine": "workspace:*",
+    "@yourflow/hedera": "workspace:*",
+    "@yourflow/pq-auth": "workspace:*",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^7.0.2"
+  }
+}

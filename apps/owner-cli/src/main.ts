@@ -206,7 +206,7 @@ switch (cmd) {
     console.log(`off-chain: highest v${store.highestVersion}, active ${active ? `v${active.version} ${active.digest}` : "NONE (fail closed)"}`);
     console.log(`on-chain:  mandate v${s.policyVersion} ${s.policyHash}, expires ${new Date(Number(s.mandateExpiresAt) * 1000).toISOString()}`);
     console.log(`           USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
-    console.log(active && active.digest === s.policyHash ? "✔ on-chain mandate matches the verified policy" : "✘ on-chain mandate does NOT match the verified policy");
+    console.log(active && active.digest.toLowerCase() === s.policyHash.toLowerCase() ? "✔ on-chain mandate matches the verified policy" : "✘ on-chain mandate does NOT match the verified policy");
     break;
   }
 

@@ -1,0 +1,215 @@
+/**
+ * Owner-only tooling. Holds the owner's ML-DSA secret key (~/.yourflow-owner/pq-owner.json) and
+ * Hedera key (~/.yourflow-owner/owner.env). The agent process never imports this package.
+ *
+ *   pnpm owner pq-keygen [--force]
+ *   pnpm owner policy-init
+ *   pnpm owner policy-sign [--file config/policy.json] [--ttl-hours 168]
+ *   pnpm owner policy-activate <state/policy-updates/vN.json>
+ *   pnpm owner rotate-signer [--ttl-hours 1]
+ *   pnpm owner status
+ */
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { NETWORK, POLICY_DOMAIN, Policy, type PolicyPayload, formatUnits } from "@yourflow/core";
+import { OWNER_DIR, VAULT_GAS, VaultClient, clientFor, hashscan, loadOwner, toLongZero } from "@yourflow/hedera";
+import {
+  ALG,
+  TRUST_PATH,
+  b64,
+  generateKeypair,
+  loadPolicyStore,
+  readSignedUpdate,
+  savePolicyLog,
+  sign,
+} from "@yourflow/pq-auth";
+
+const PQ_KEY_PATH = join(OWNER_DIR, "pq-owner.json");
+const DEPLOYMENTS = "deployments/testnet.json";
+const [cmd = "help", ...rest] = process.argv.slice(2);
+const flag = (name: string, fallback?: string) => {
+  const i = rest.indexOf(`--${name}`);
+  return i >= 0 ? rest[i + 1] : fallback;
+};
+const now = () => Math.floor(Date.now() / 1000);
+
+function deployments(): { vault?: string; vendor?: string; owner?: string } {
+  return existsSync(DEPLOYMENTS) ? JSON.parse(readFileSync(DEPLOYMENTS, "utf8")) : {};
+}
+function requireVault(): string {
+  const v = deployments().vault;
+  if (!v) throw new Error("no vault in deployments/testnet.json: run `pnpm deploy:vault` first");
+  return v;
+}
+function readPqKey() {
+  if (!existsSync(PQ_KEY_PATH)) throw new Error(`${PQ_KEY_PATH} missing: run \`pnpm owner pq-keygen\``);
+  const k = JSON.parse(readFileSync(PQ_KEY_PATH, "utf8"));
+  return { publicKey: b64.decode(k.publicKey), secretKey: b64.decode(k.secretKey) };
+}
+function writePqKey(kp: { publicKey: Uint8Array; secretKey: Uint8Array }) {
+  mkdirSync(OWNER_DIR, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    PQ_KEY_PATH,
+    JSON.stringify({ alg: ALG, publicKey: b64.encode(kp.publicKey), secretKey: b64.encode(kp.secretKey) }, null, 2),
+    { mode: 0o600 },
+  );
+  chmodSync(PQ_KEY_PATH, 0o600);
+}
+function base(action: PolicyPayload["action"], version: number, ttlHours: number) {
+  const t = now();
+  return {
+    domain: POLICY_DOMAIN,
+    network: NETWORK.name,
+    chainId: NETWORK.chainId,
+    vault: requireVault(),
+    action,
+    version,
+    issuedAt: t,
+    expiresAt: t + Math.round(ttlHours * 3600),
+  } as const;
+}
+
+switch (cmd) {
+  case "pq-keygen": {
+    if (existsSync(PQ_KEY_PATH) && !rest.includes("--force")) {
+      throw new Error(`${PQ_KEY_PATH} exists. Use \`pnpm owner rotate-signer\` to change keys (or --force before first use).`);
+    }
+    const kp = generateKeypair();
+    writePqKey(kp);
+    mkdirSync("config", { recursive: true });
+    writeFileSync(TRUST_PATH, JSON.stringify({ alg: ALG, ownerPqPublicKey: b64.encode(kp.publicKey) }, null, 2) + "\n");
+    console.log(`✔ ML-DSA-44 owner key written to ${PQ_KEY_PATH} (0600)`);
+    console.log(`✔ trusted public key pinned in ${TRUST_PATH} (commit this file)`);
+    break;
+  }
+
+  case "policy-init": {
+    const d = deployments();
+    if (!d.vendor) throw new Error("no vendor in deployments: run `pnpm bootstrap:hedera` first");
+    const policy: Policy = {
+      payments: {
+        asset: "USDC",
+        tokenId: "0.0.5449",
+        monthlyCap: "2000000000",
+        autoPayLimit: "1000000000",
+        vendors: [
+          {
+            vendorId: "acme-cloud",
+            displayName: "Acme Cloud Hosting",
+            emailDomains: ["acmecloud.example"],
+            payoutAccountId: d.vendor,
+            perInvoiceCap: "1000000000",
+            perVendorMonthlyCap: "1500000000",
+          },
+        ],
+      },
+      trading: {
+        allowedSellAssets: ["HBAR"],
+        allowedVenues: ["saucerswap-v1"],
+        maxSwapInTinybar: "5000000000",
+        maxMonthlySellTinybar: "50000000000",
+        maxBuyStable: "200000000",
+        maxSlippageBps: 100,
+        quoteMaxAgeSeconds: 30,
+      },
+    };
+    Policy.parse(policy);
+    writeFileSync("config/policy.json", JSON.stringify(policy, null, 2) + "\n");
+    console.log("✔ wrote config/policy.json (edit, then `pnpm owner policy-sign`)");
+    break;
+  }
+
+  case "policy-sign": {
+    const vault = requireVault();
+    const policy = Policy.parse(JSON.parse(readFileSync(flag("file", "config/policy.json")!, "utf8")));
+    const store = loadPolicyStore(vault);
+    const version = Number(flag("version", String(store.highestVersion + 1)));
+    const payload = { ...base("set_policy", version, Number(flag("ttl-hours", "168"))), policy } as PolicyPayload;
+    const signed = sign(payload, readPqKey().secretKey);
+    mkdirSync("state/policy-updates", { recursive: true });
+    const out = `state/policy-updates/v${version}.json`;
+    writeFileSync(out, JSON.stringify(signed, null, 2) + "\n");
+    console.log(`✔ signed policy v${version} for vault ${vault} (expires ${new Date(payload.expiresAt * 1000).toISOString()})`);
+    console.log(`  ${out}  — activate with: pnpm owner policy-activate ${out}`);
+    break;
+  }
+
+  case "policy-activate": {
+    const file = rest[0];
+    if (!file) throw new Error("usage: pnpm owner policy-activate <signed-update.json>");
+    const vault = requireVault();
+    const store = loadPolicyStore(vault);
+    const update = readSignedUpdate(file);
+    const r = store.apply(update);
+    if (!r.ok) {
+      console.error(`✘ rejected: ${r.reason} — ${r.detail}`);
+      process.exit(1);
+    }
+    console.log(`✔ ML-DSA-44 signature verified (noble + OpenSSL): ${r.action} v${r.version}, digest ${r.digest}`);
+    if (update.payload.action === "set_policy") {
+      const p = update.payload.policy;
+      const owner = await loadOwner();
+      const client = clientFor(owner);
+      const res = await new VaultClient(vault).write(
+        client,
+        "setMandate",
+        [
+          r.digest,
+          BigInt(update.payload.version),
+          BigInt(update.payload.expiresAt),
+          p.payments.vendors.map((v) => toLongZero(v.payoutAccountId)),
+          p.payments.vendors.map((v) => BigInt(v.perInvoiceCap)),
+          p.payments.vendors.map((v) => BigInt(v.perVendorMonthlyCap)),
+          {
+            monthlyCap: BigInt(p.payments.monthlyCap),
+            maxSwapInTinybar: BigInt(p.trading.maxSwapInTinybar),
+            maxMonthlySellTinybar: BigInt(p.trading.maxMonthlySellTinybar),
+            maxBuyStable: BigInt(p.trading.maxBuyStable),
+          },
+        ],
+        { gas: VAULT_GAS.setMandate },
+      );
+      client.close();
+      if (!res.ok) {
+        console.error(`✘ setMandate failed on-chain: ${res.status} ${res.error ?? ""}  ${hashscan.tx(res.txId)}`);
+        process.exit(1);
+      }
+      console.log(`✔ on-chain mandate v${update.payload.version} installed  ${hashscan.tx(res.txId)}`);
+    }
+    savePolicyLog(store);
+    console.log("✔ appended to state/policy-log.json");
+    break;
+  }
+
+  case "rotate-signer": {
+    const store = loadPolicyStore(requireVault());
+    const current = readPqKey();
+    const next = generateKeypair();
+    const payload = {
+      ...base("rotate_signer", store.highestVersion + 1, Number(flag("ttl-hours", "1"))),
+      newSignerPublicKey: b64.encode(next.publicKey),
+    } as PolicyPayload;
+    const r = store.apply(sign(payload, current.secretKey));
+    if (!r.ok) throw new Error(`rotation rejected: ${r.reason} ${r.detail}`);
+    renameSync(PQ_KEY_PATH, `${PQ_KEY_PATH}.v${r.version - 1}.retired`);
+    writePqKey(next);
+    savePolicyLog(store);
+    console.log(`✔ signer rotated at v${r.version}; old key retired, new key in ${PQ_KEY_PATH}`);
+    break;
+  }
+
+  case "status": {
+    const vault = requireVault();
+    const store = loadPolicyStore(vault);
+    const active = store.active();
+    const s = await new VaultClient(vault).state();
+    console.log(`off-chain: highest v${store.highestVersion}, active ${active ? `v${active.version} ${active.digest}` : "NONE (fail closed)"}`);
+    console.log(`on-chain:  mandate v${s.policyVersion} ${s.policyHash}, expires ${new Date(Number(s.mandateExpiresAt) * 1000).toISOString()}`);
+    console.log(`           USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
+    console.log(active && active.digest === s.policyHash ? "✔ on-chain mandate matches the verified policy" : "✘ on-chain mandate does NOT match the verified policy");
+    break;
+  }
+
+  default:
+    console.log(readFileSync(new URL(import.meta.url), "utf8").split("*/")[0]);
+}

@@ -29,6 +29,7 @@ const policy = (payoutAccountId = "0.0.6000001"): Policy => ({
     allowedVenues: ["saucerswap-v1"],
     maxSwapInTinybar: "10000000000",
     maxMonthlySellTinybar: "50000000000",
+    maxBuyStable: "200000000",
     maxSlippageBps: 100,
     quoteMaxAgeSeconds: 30,
   },

@@ -39,6 +39,8 @@ export const TradingPolicy = z.object({
   maxSwapInTinybar: Units,
   /** Max HBAR (tinybars) sold per 30-day window: the trading exposure limit. */
   maxMonthlySellTinybar: Units,
+  /** Max stablecoin (minor units) spent by one trading buy. Only unreserved funds can be spent. */
+  maxBuyStable: Units,
   /** Slippage buffer applied on top of a fresh quote. */
   maxSlippageBps: z.number().int().min(0).max(1_000),
   /** Quotes older than this are refreshed before execution. */

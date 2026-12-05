@@ -18,7 +18,11 @@
     "agent": "tsx apps/agent/src/main.ts",
     "owner": "tsx apps/owner-cli/src/main.ts",
     "demo": "tsx scripts/demo.ts",
-    "web": "pnpm --filter @yourflow/web dev"
+    "web": "pnpm --filter @yourflow/web dev",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test",
+    "contracts:abi": "tsx scripts/export-vault-abi.ts",
+    "contracts:setup": "cd contracts && forge install foundry-rs/forge-std --no-git"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

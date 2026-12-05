@@ -115,6 +115,10 @@ export function buildMime(m: MimeInput): string {
 }
 
 /** Demo-only writer for the test mailbox (gmail.insert + gmail.labels). The agent never gets this token. */
+/**
+ * Demo mail writer. Its token holds only gmail.insert + gmail.labels: it can add messages and
+ * labels but cannot read anything, including users.getProfile, so it never looks up the address.
+ */
 export class MailboxSeeder {
   readonly gmail: gmail_v1.Gmail;
 
@@ -131,10 +135,6 @@ export class MailboxSeeder {
       requestBody: { name, labelListVisibility: "labelShow", messageListVisibility: "show" },
     });
     return created.data.id!;
-  }
-
-  async mailboxAddress(): Promise<string> {
-    return (await this.gmail.users.getProfile({ userId: "me" })).data.emailAddress!;
   }
 
   /** Inserts into the mailbox like IMAP APPEND (no sending), already labelled. */

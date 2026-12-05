@@ -80,8 +80,8 @@ try {
   assertMandate(active, s0);
   ok(`policy v${active.version} is ML-DSA-44 verified and matches the vault mandate (${active.digest.slice(0, 18)}…)`);
 
-  const { mailbox } = await mail.setup();
-  ok(`agent Gmail token is read-only; seeding mail into the "${mail.labelName}" label of ${mailbox}`);
+  await mail.setup();
+  ok(`agent Gmail token is read-only; demo mail goes into the "${mail.labelName}" label`);
 
   // Catch up on mail from earlier runs so it cannot be mistaken for this run's messages.
   await pollGmail(rt, (l) => say(`  (earlier mail) ${l}`));

@@ -5,6 +5,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { MailboxSeeder, authorizedClient, buildMime, invoicePdf } from "@yourflow/intake-gmail";
 
+if (existsSync(".env")) process.loadEnvFile(".env"); // GMAIL_LABEL, GMAIL_TEST_ADDRESS
+
 export const SEEDER_TOKEN = ".secrets/gmail-seeder-token.json";
 export const VENDOR_FROM = "Acme Cloud Billing <billing@acmecloud.example>";
 /** The account a phishing-style follow-up asks to be paid instead. Never in any policy. */
@@ -24,20 +26,20 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 export class DemoMail {
   readonly seeder = new MailboxSeeder(authorizedClient(SEEDER_TOKEN));
   #labels: string[] | null = null;
-  #to: string | null = null;
+  /** Only the To: header. messages.insert places mail in this mailbox whatever the header says. */
+  readonly to = process.env.GMAIL_TEST_ADDRESS || "Accounts Payable <ap@yourflow-demo.example>";
 
   constructor(readonly labelName = process.env.GMAIL_LABEL || "Bills") {}
 
   async setup() {
     const labelId = await this.seeder.ensureLabel(this.labelName);
-    this.#to = await this.seeder.mailboxAddress();
     this.#labels = [labelId, "INBOX", "UNREAD"];
-    return { labelId, mailbox: this.#to };
+    return { labelId };
   }
 
   private async ready() {
-    if (!this.#labels || !this.#to) await this.setup();
-    return { labels: this.#labels!, to: this.#to! };
+    if (!this.#labels) await this.setup();
+    return { labels: this.#labels!, to: this.to };
   }
 
   last(): LastInvoice | null {

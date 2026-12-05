@@ -9,8 +9,9 @@
  *   pnpm owner rotate-signer [--ttl-hours 1]
  *   pnpm owner status
  *   pnpm owner pq-demo         the AGENTS.md authorization cases against the real trust root, in memory only
- *   pnpm owner vault-reset [--usdc 420] [--hbar 60]   demo start state: cancel open reservations,
- *                                                     set vault USDC to exactly --usdc, HBAR to at least --hbar
+ *   pnpm owner vault-reset [--usdc 420] [--hbar 60] [--agent-hbar 15]
+ *                              demo start state: cancel open reservations, vault USDC exactly --usdc,
+ *                              vault HBAR at least --hbar, agent gas at least --agent-hbar
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,8 +28,10 @@ import {
   executeContract,
   hashscan,
   loadOwner,
+  loadSecretAccount,
   quoteHbarForExactUsdc,
   toLongZero,
+  transferHbar,
   transferToken,
 } from "@yourflow/hedera";
 import { encodeEventTopics, encodeFunctionData } from "viem";
@@ -55,7 +58,7 @@ const flag = (name: string, fallback?: string) => {
 };
 const now = () => Math.floor(Date.now() / 1000);
 
-function deployments(): { vault?: string; vendor?: string; owner?: string } {
+function deployments(): { vault?: string; vendor?: string; owner?: string; agent?: string } {
   return existsSync(DEPLOYMENTS) ? JSON.parse(readFileSync(DEPLOYMENTS, "utf8")) : {};
 }
 function requireVault(): string {
@@ -112,7 +115,8 @@ switch (cmd) {
       payments: {
         asset: "USDC",
         tokenId: "0.0.5449",
-        monthlyCap: "2000000000",
+        // Monthly caps leave room for ~10 demo runs (500 USDC each) in one 30-day window.
+        monthlyCap: "10000000000",
         autoPayLimit: "1000000000",
         vendors: [
           {
@@ -121,7 +125,7 @@ switch (cmd) {
             emailDomains: ["acmecloud.example"],
             payoutAccountId: d.vendor,
             perInvoiceCap: "1000000000",
-            perVendorMonthlyCap: "1500000000",
+            perVendorMonthlyCap: "5000000000",
           },
         ],
       },
@@ -129,7 +133,7 @@ switch (cmd) {
         allowedSellAssets: ["HBAR"],
         allowedVenues: ["saucerswap-v1"],
         maxSwapInTinybar: "5000000000",
-        maxMonthlySellTinybar: "50000000000",
+        maxMonthlySellTinybar: "100000000000",
         maxBuyStable: "200000000",
         maxSlippageBps: 100,
         quoteMaxAgeSeconds: 30,
@@ -316,7 +320,19 @@ switch (cmd) {
       await must(`withdrew ${formatUnits(s.stable - targetUsdc, 6)} USDC to the owner`, vc.write(client, "withdrawStable", [s.stable - targetUsdc], { gas: VAULT_GAS.withdrawStable }));
     } else if (s.stable < targetUsdc) {
       const need = targetUsdc - s.stable;
-      const held = (await mirror.tokenBalance(ownerId, TOKENS.USDC.id)) ?? 0n;
+      let held = (await mirror.tokenBalance(ownerId, TOKENS.USDC.id)) ?? 0n;
+      // The demo vendor is our own test account: bring back what earlier runs paid it, so each
+      // run costs ~35 HBAR instead of buying 420 USDC again.
+      const vendor = existsSync(".secrets/vendor.env") ? await loadSecretAccount("vendor", mirror) : null;
+      const vendorHeld = vendor ? ((await mirror.tokenBalance(vendor.accountId.toString(), TOKENS.USDC.id)) ?? 0n) : 0n;
+      if (vendor && held < need && vendorHeld > 0n) {
+        const back = vendorHeld < need - held ? vendorHeld : need - held;
+        await must(
+          `moved ${formatUnits(back, 6)} USDC from the demo vendor ${vendor.accountId} back to the owner`,
+          transferToken(client, TOKENS.USDC.id, vendor.accountId.toString(), ownerId, back, { signers: [vendor.key] }),
+        );
+        held += back;
+      }
       if (held < need) {
         const buy = need - held;
         const q = await quoteHbarForExactUsdc(mirror, buy);
@@ -338,8 +354,17 @@ switch (cmd) {
     s = await vc.state();
     if (s.hbar < minHbar) await must(`sent ${formatUnits(minHbar - s.hbar, 8, 4)} HBAR to the vault`, vc.fundHbar(client, minHbar - s.hbar));
 
+    // 4. Gas for the agent (it pays for reserve, swap, pay and audit messages).
+    const agentId = deployments().agent;
+    const minAgent = parseUnits(flag("agent-hbar", "15")!, 8);
+    if (agentId) {
+      const agentHbar = await mirror.hbarBalance(agentId);
+      if (agentHbar < minAgent) await must(`sent ${formatUnits(minAgent - agentHbar, 8, 4)} HBAR to the agent ${agentId} for gas`, transferHbar(client, ownerId, agentId, minAgent - agentHbar));
+    }
+
     s = await vc.state();
     console.log(`vault ${vault}: USDC ${formatUnits(s.stable, 6)}, reserved ${formatUnits(s.totalReserved, 6)}, HBAR ${formatUnits(s.hbar, 8, 4)}`);
+    if (agentId) console.log(`agent ${agentId}: ${formatUnits(await mirror.hbarBalance(agentId), 8, 4)} HBAR`);
     client.close();
     break;
   }

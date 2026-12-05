@@ -63,6 +63,17 @@ export interface VaultState {
 
 export type SimResult = { ok: true } | { ok: false; error: string; args?: readonly unknown[] };
 
+/** The mirror node reports reverts as hex; turn a vault custom error into `Name(arg, ...)`. */
+export function decodeVaultError(error: string): string {
+  if (!/^0x[0-9a-fA-F]{8,}$/.test(error)) return error;
+  try {
+    const d = decodeErrorResult({ abi: VAULT_ABI, data: error as `0x${string}` });
+    return `${d.errorName}(${(d.args ?? []).map(String).join(", ")})`;
+  } catch {
+    return error;
+  }
+}
+
 export class VaultClient {
   constructor(
     readonly vaultId: string,
@@ -174,7 +185,7 @@ export class VaultClient {
     opts: { gas: number; payableTinybar?: bigint; beforeSubmit?: (txId: string) => void | Promise<void> },
   ): Promise<Submitted> {
     const data = encodeFunctionData({ abi: VAULT_ABI, functionName, args } as never);
-    return executeContract(client, this.vaultId, data, opts);
+    return executeContract(client, this.vaultId, data, opts).then((r) => ({ ...r, ...(r.error ? { error: decodeVaultError(r.error) } : {}) }));
   }
 
   /** Plain HBAR deposit (hits `receive()`). */

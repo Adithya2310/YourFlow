@@ -12,8 +12,8 @@ const [cmd = "invoice", a1, a2] = process.argv.slice(2);
 
 switch (cmd) {
   case "setup": {
-    const { labelId, mailbox } = await mail.setup();
-    console.log(`✔ label "${mail.labelName}" ready (${labelId}) in ${mailbox}`);
+    const { labelId } = await mail.setup();
+    console.log(`✔ label "${mail.labelName}" ready (${labelId})`);
     break;
   }
   case "invoice": {

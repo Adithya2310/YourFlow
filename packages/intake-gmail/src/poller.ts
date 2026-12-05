@@ -65,7 +65,7 @@ export class GmailPoller {
     if (this.#labelId) return this.#labelId;
     const res = await this.gmail.users.labels.list({ userId: "me" });
     const label = res.data.labels?.find((l) => l.name === this.labelName);
-    if (!label?.id) throw new Error(`Gmail label "${this.labelName}" not found (the seeder creates it: \`pnpm seed --setup\`)`);
+    if (!label?.id) throw new Error(`Gmail label "${this.labelName}" not found (create it with \`pnpm seed setup\`)`);
     this.#labelId = label.id;
     return label.id;
   }

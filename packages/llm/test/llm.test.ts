@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { generateJson, LlmError, providerFromEnv, toProviderJsonSchema, type LlmProvider } from "../src/index.ts";
+import { AnthropicProvider, generateJson, LlmError, providerFromEnv, toProviderJsonSchema, type LlmProvider } from "../src/index.ts";
 
 const Schema = z.object({ a: z.string(), n: z.object({ b: z.number() }) });
 
@@ -39,5 +42,30 @@ describe("toProviderJsonSchema", () => {
     expect(js.additionalProperties).toBe(false);
     expect(js.required).toEqual(["a", "n"]);
     expect(js.properties.n.additionalProperties).toBe(false);
+  });
+});
+
+describe("Anthropic sign-in detection", () => {
+  const KEYS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "XDG_CONFIG_HOME"] as const;
+  const withEnv = (env: Partial<Record<(typeof KEYS)[number], string>>, fn: () => void) => {
+    const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+    for (const k of KEYS) delete process.env[k];
+    Object.assign(process.env, env);
+    try {
+      fn();
+    } finally {
+      for (const k of KEYS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+    }
+  };
+
+  it("finds an `ant auth login` profile where the SDK looks for it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "yf-ant-"));
+    withEnv({ ANTHROPIC_CONFIG_DIR: dir }, () => expect(new AnthropicProvider().available()).toBe(false));
+    writeFileSync(join(dir, "active_config"), "default");
+    withEnv({ ANTHROPIC_CONFIG_DIR: dir }, () => expect(new AnthropicProvider().available()).toBe(true));
+    const xdg = mkdtempSync(join(tmpdir(), "yf-xdg-"));
+    mkdirSync(join(xdg, "anthropic", "configs"), { recursive: true });
+    withEnv({ XDG_CONFIG_HOME: xdg }, () => expect(new AnthropicProvider().available()).toBe(true));
+    withEnv({ ANTHROPIC_API_KEY: "x", ANTHROPIC_CONFIG_DIR: join(dir, "missing") }, () => expect(new AnthropicProvider().available()).toBe(true));
   });
 });

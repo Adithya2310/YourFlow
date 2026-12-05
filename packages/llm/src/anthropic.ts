@@ -15,13 +15,12 @@ export class AnthropicProvider implements LlmProvider {
     this.model = model;
   }
 
+  /** A key, a token, or an `ant auth login` profile in the config directory the SDK itself reads. */
   available(): boolean {
-    return Boolean(
-      process.env.ANTHROPIC_API_KEY ||
-        process.env.ANTHROPIC_AUTH_TOKEN ||
-        process.env.ANTHROPIC_PROFILE ||
-        existsSync(join(homedir(), ".config", "anthropic")),
-    );
+    const env = process.env;
+    if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_PROFILE) return true;
+    const dir = env.ANTHROPIC_CONFIG_DIR || (env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, "anthropic") : join(homedir(), ".config", "anthropic"));
+    return existsSync(join(dir, "active_config")) || existsSync(join(dir, "configs"));
   }
 
   async generateJson<T>(req: JsonRequest<T>): Promise<unknown> {

@@ -88,7 +88,7 @@ export async function runLoopbackAuth(opts: { credentialsPath: string; tokenPath
 
 /** An OAuth client from a stored refresh token. Testing-mode tokens expire after 7 days. */
 export function authorizedClient(tokenPath: string): OAuth2Client {
-  if (!existsSync(tokenPath)) throw new Error(`${tokenPath} missing: run \`pnpm gmail:auth\``);
+  if (!existsSync(tokenPath)) throw new Error(`${tokenPath} missing: run \`pnpm gmail:auth agent\` or \`pnpm gmail:auth seeder\``);
   const t = JSON.parse(readFileSync(tokenPath, "utf8"));
   const client = new OAuth2Client({ clientId: t.client_id, clientSecret: t.client_secret });
   client.setCredentials({ refresh_token: t.refresh_token });

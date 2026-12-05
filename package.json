@@ -1,0 +1,34 @@
+{
+  "name": "yourflow",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.27.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "verify-pair": "tsx scripts/verify-pair.ts",
+    "bootstrap:hedera": "tsx scripts/bootstrap-hedera.ts",
+    "spike": "tsx scripts/spike-swap-pay.ts",
+    "deploy:vault": "tsx scripts/deploy-vault.ts",
+    "gmail:auth": "tsx scripts/gmail-auth.ts",
+    "seed": "tsx scripts/seed-invoices.ts",
+    "agent": "tsx apps/agent/src/main.ts",
+    "owner": "tsx apps/owner-cli/src/main.ts",
+    "demo": "tsx scripts/demo.ts",
+    "web": "pnpm --filter @yourflow/web dev"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

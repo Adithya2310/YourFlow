@@ -1,0 +1,12 @@
+{
+  "name": "@yourflow/hedera",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@yourflow/core": "workspace:*",
+    "@hiero-ledger/sdk": "^2.91.0",
+    "viem": "^2.58.10"
+  }
+}

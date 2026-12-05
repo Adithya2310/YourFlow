@@ -1,0 +1,43 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { JsonRequest, LlmProvider } from "./types.ts";
+
+/** Claude via the official SDK with structured outputs (schema-shaped JSON guaranteed). */
+export class AnthropicProvider implements LlmProvider {
+  readonly name = "anthropic" as const;
+  readonly model: string;
+  #client: Anthropic | undefined;
+
+  constructor(model = process.env.ANTHROPIC_MODEL || "claude-opus-5-5") {
+    this.model = model;
+  }
+
+  available(): boolean {
+    return Boolean(
+      process.env.ANTHROPIC_API_KEY ||
+        process.env.ANTHROPIC_AUTH_TOKEN ||
+        process.env.ANTHROPIC_PROFILE ||
+        existsSync(join(homedir(), ".config", "anthropic")),
+    );
+  }
+
+  async generateJson<T>(req: JsonRequest<T>): Promise<unknown> {
+    this.#client ??= new Anthropic();
+    const response = await this.#client.messages.parse({
+      model: this.model,
+      max_tokens: 16_000,
+      system: req.system,
+      messages: [{ role: "user", content: req.user }],
+      output_config: { effort: req.effort ?? "medium", format: zodOutputFormat(req.schema) },
+    });
+    if (response.stop_reason === "refusal") {
+      throw new Error(`refused (${response.stop_details?.category ?? "no category"})`);
+    }
+    if (response.stop_reason === "max_tokens") throw new Error("hit max_tokens before finishing JSON");
+    if (response.parsed_output == null) throw new Error("no parsed output");
+    return response.parsed_output;
+  }
+}
